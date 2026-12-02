@@ -68,6 +68,7 @@ export async function fastValidate(app: string, docPath: string): Promise<Valida
   const version = await sniffVersion(file);
   if (!version) return { valid: false, errors: [{ message: 'no <fcpxml version="…"> root element found' }], engine: 'xmllint', ms: Date.now() - started };
   const dtd = dtdPath(app, version);
+  if (!existsSync(path.dirname(dtd))) return undefined;
   if (!existsSync(dtd)) return { valid: false, version, errors: [{ message: `FCPXML version ${version} is not supported by this Final Cut Pro (no DTD bundled)` }], engine: 'xmllint', ms: Date.now() - started };
   const dtdUrl = 'file://' + dtd.split('/').map(encodeURIComponent).join('/');
   let out = '';
@@ -83,11 +84,14 @@ export async function fastValidate(app: string, docPath: string): Promise<Valida
   const errors: ValidationIssue[] = [];
   const lines = out.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const m = /^.*?:(\d+): (?:element ([^:]+): )?(?:validity|parser|namespace) (?:error|warning) : (.*)$/.exec(lines[i]);
+    const m = /^.*?:(\d+)(?::\d+)?: (?:element ([^:]+): )?(?:validity|parser|namespace) (?:error|warning)\s*:\s*(.*)$/.exec(lines[i]);
     if (m) errors.push({ line: Number(m[1]), ...(m[2] ? { element: m[2] } : {}), message: m[3].trim() });
   }
   if (/Could not parse DTD|failed to load/i.test(out) && !errors.length) return undefined;
-  if (!errors.length) errors.push({ message: out.trim().split('\n').filter((l) => !/does not validate against/.test(l)).join(' ') || `xmllint exit ${code}` });
+  if (!errors.length) {
+    const filtered = out.trim().split('\n').filter((l) => !/does not validate against/.test(l)).join(' ').trim();
+    errors.push({ message: filtered || out.trim() || `xmllint exit ${code}` });
+  }
   return { valid: false, version, errors, engine: 'xmllint', ms: Date.now() - started };
 }
 

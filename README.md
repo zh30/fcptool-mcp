@@ -102,7 +102,7 @@ fcptool 不能直接编辑时间线，修改项目要走 FCPXML：
 
 ## 错误码
 所有失败返回 `isError: true` 和 `{error: {code, message, hint?, details?}}`：
-`FCPTOOL_NOT_FOUND` · `LIBRARY_LOCKED` · `NOT_FOUND` · `ALREADY_EXISTS` · `INVALID_ARGUMENT` · `NEEDS_UPGRADE` · `VALIDATION_FAILED` · `TIMEOUT` · `CANCELLED` · `FCPTOOL_ERROR`
+`FCPTOOL_NOT_FOUND` · `LIBRARY_LOCKED` · `NOT_FOUND` · `ALREADY_EXISTS` · `INVALID_ARGUMENT` · `NEEDS_UPGRADE` · `VALIDATION_FAILED` · `CONFLICT` · `TIMEOUT` · `CANCELLED` · `FCPTOOL_ERROR`
 
 ## 配置
 | 环境变量 | 默认 |
@@ -121,7 +121,9 @@ fcptool 不能直接编辑时间线，修改项目要走 FCPXML：
 
 ## 测试
 ```bash
-npm test     # 构建 + 单元测试 + 端到端测试（真实 fcptool，在临时目录里建库，不碰你的库）
+npm run test:unit  # 构建 + 单元测试 + Mock fcptool 集成/协议测试（无需安装 Final Cut Pro，可在 Linux CI 运行）
+npm run test:e2e   # 构建 + 端到端测试（真实 fcptool，在临时目录里建库，不碰你的库）
+npm test           # 运行全部测试（未安装 Final Cut Pro 13 时自动跳过 e2e）
 ```
 端到端测试中"被 FCP 打开的库"一项只对该库执行会被拒绝的只读命令。
 

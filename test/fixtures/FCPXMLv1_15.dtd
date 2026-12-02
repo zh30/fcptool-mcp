@@ -1,0 +1,98 @@
+<!ELEMENT fcpxml (resources?, (library | event | project)*)>
+<!ATTLIST fcpxml version CDATA #REQUIRED>
+
+<!ELEMENT resources (format | effect | asset | media)*>
+
+<!ELEMENT format EMPTY>
+<!ATTLIST format
+  id ID #REQUIRED
+  name CDATA #IMPLIED
+  frameDuration CDATA #IMPLIED
+  width CDATA #IMPLIED
+  height CDATA #IMPLIED
+  colorSpace CDATA #IMPLIED>
+
+<!ELEMENT effect EMPTY>
+<!ATTLIST effect
+  id ID #REQUIRED
+  name CDATA #IMPLIED
+  uid CDATA #REQUIRED>
+
+<!ELEMENT asset (media-rep*)>
+<!ATTLIST asset
+  id ID #REQUIRED
+  name CDATA #IMPLIED
+  duration CDATA #IMPLIED
+  hasVideo CDATA #IMPLIED
+  hasAudio CDATA #IMPLIED
+  format CDATA #IMPLIED
+  src CDATA #IMPLIED>
+
+<!ELEMENT media-rep EMPTY>
+<!ATTLIST media-rep
+  kind CDATA #IMPLIED
+  src CDATA #IMPLIED>
+
+<!ELEMENT media ANY>
+<!ATTLIST media
+  id ID #REQUIRED
+  name CDATA #IMPLIED>
+
+<!ELEMENT library (event*)>
+<!ATTLIST library location CDATA #IMPLIED>
+
+<!ELEMENT event (project | gap | title)*>
+<!ATTLIST event
+  name CDATA #IMPLIED
+  uid CDATA #IMPLIED>
+
+<!ELEMENT project (sequence)>
+<!ATTLIST project
+  name CDATA #IMPLIED
+  uid CDATA #IMPLIED
+  modDate CDATA #IMPLIED>
+
+<!ELEMENT sequence (spine)>
+<!ATTLIST sequence
+  format CDATA #REQUIRED
+  duration CDATA #IMPLIED
+  tcStart CDATA #IMPLIED
+  tcFormat CDATA #IMPLIED
+  audioLayout CDATA #IMPLIED
+  audioRate CDATA #IMPLIED>
+
+<!ELEMENT spine (gap | title)*>
+
+<!ELEMENT gap (title | marker)*>
+<!ATTLIST gap
+  name CDATA #IMPLIED
+  offset CDATA #IMPLIED
+  duration CDATA #IMPLIED
+  start CDATA #IMPLIED>
+
+<!ELEMENT title (text*, text-style-def*)>
+<!ATTLIST title
+  ref CDATA #REQUIRED
+  lane CDATA #IMPLIED
+  offset CDATA #IMPLIED
+  name CDATA #IMPLIED
+  duration CDATA #IMPLIED
+  start CDATA #IMPLIED>
+
+<!ELEMENT text (text-style)*>
+
+<!ELEMENT text-style-def (text-style)>
+<!ATTLIST text-style-def id ID #REQUIRED>
+
+<!ELEMENT text-style (#PCDATA)>
+<!ATTLIST text-style
+  ref CDATA #IMPLIED
+  font CDATA #IMPLIED
+  fontSize CDATA #IMPLIED
+  fontColor CDATA #IMPLIED>
+
+<!ELEMENT marker EMPTY>
+<!ATTLIST marker
+  start CDATA #REQUIRED
+  duration CDATA #IMPLIED
+  value CDATA #REQUIRED>

@@ -22,7 +22,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && chmod +x dist/index.js",
     "dev": "node src/index.ts",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node --test test/unit.test.mjs test/ops.test.mjs test/server.test.mjs test/e2e.test.mjs",
+    "test:unit": "npm run build && node --test test/unit.test.mjs test/ops.test.mjs test/server.test.mjs",
+    "test:e2e": "npm run build && node --test test/e2e.test.mjs",
     "start": "node dist/index.js"
   },
   "dependencies": {
