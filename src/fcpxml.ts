@@ -68,6 +68,7 @@ export async function fastValidate(app: string, docPath: string): Promise<Valida
   const version = await sniffVersion(file);
   if (!version) return { valid: false, errors: [{ message: 'no <fcpxml version="…"> root element found' }], engine: 'xmllint', ms: Date.now() - started };
   const dtd = dtdPath(app, version);
+  if (!existsSync(path.dirname(dtd))) return undefined;
   if (!existsSync(dtd)) return { valid: false, version, errors: [{ message: `FCPXML version ${version} is not supported by this Final Cut Pro (no DTD bundled)` }], engine: 'xmllint', ms: Date.now() - started };
   const dtdUrl = 'file://' + dtd.split('/').map(encodeURIComponent).join('/');
   let out = '';

@@ -36,18 +36,46 @@ export class KeyedLock {
 export class Semaphore {
   private queue: (() => void)[] = [];
   private inUse = 0;
-  constructor(private readonly max: number) {}
+  constructor(private readonly max: number) {
+    if (!Number.isInteger(max) || max < 1) {
+      throw new RangeError(`Semaphore max must be a positive integer, got ${max}`);
+    }
+  }
 
-  async acquire(): Promise<() => void> {
-    if (this.inUse >= this.max) await new Promise<void>((r) => this.queue.push(r));
-    this.inUse++;
+  async acquire(signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) throw signal.reason ?? new Error('Aborted');
+    if (this.inUse < this.max) {
+      this.inUse++;
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const wake = () => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          const idx = this.queue.indexOf(wake);
+          if (idx >= 0) {
+            this.queue.splice(idx, 1);
+            reject(signal!.reason ?? new Error('Aborted'));
+          }
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        this.queue.push(wake);
+      });
+    }
     let released = false;
-    return () => {
+    const release = () => {
       if (released) return;
       released = true;
-      this.inUse--;
-      this.queue.shift()?.();
+      const next = this.queue.shift();
+      if (next) next();
+      else this.inUse--;
     };
+    if (signal?.aborted) {
+      release();
+      throw signal.reason ?? new Error('Aborted');
+    }
+    return release;
   }
 
   get stats() {

@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { canonicalizePath } from './paths.ts';
 
 const execFileP = promisify(execFile);
 
@@ -12,36 +13,115 @@ export interface LockHolder {
 }
 
 /**
+ * Decodes lsof -F field escapes (\xHH byte escapes, \\, \n, \r, \t) while preserving
+ * multi-byte UTF-8 sequences.
+ */
+export function unescapeLsof(value: string): string {
+  if (!value.includes('\\')) return value;
+  const bytes: number[] = [];
+  for (let i = 0; i < value.length; ) {
+    if (value[i] === '\\' && i + 1 < value.length) {
+      const next = value[i + 1];
+      if (next === 'x' && i + 3 < value.length && /^[0-9a-fA-F]{2}$/.test(value.slice(i + 2, i + 4))) {
+        bytes.push(Number.parseInt(value.slice(i + 2, i + 4), 16));
+        i += 4;
+        continue;
+      }
+      if (next === '\\') {
+        bytes.push(0x5c);
+        i += 2;
+        continue;
+      }
+      if (next === 'n') {
+        bytes.push(0x0a);
+        i += 2;
+        continue;
+      }
+      if (next === 'r') {
+        bytes.push(0x0d);
+        i += 2;
+        continue;
+      }
+      if (next === 't') {
+        bytes.push(0x09);
+        i += 2;
+        continue;
+      }
+    }
+    const cp = value.codePointAt(i)!;
+    const ch = String.fromCodePoint(cp);
+    for (const b of Buffer.from(ch, 'utf8')) bytes.push(b);
+    i += ch.length;
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+function normalizeLockKey(p: string, canonicalize: (s: string) => string, caseInsensitive: boolean): string {
+  const c = canonicalize(p).replace(/\/+$/, '') || '/';
+  return caseInsensitive ? c.toLowerCase() : c;
+}
+
+export function parseLockHoldersOutput(
+  stdout: string,
+  libraryPaths: string[],
+  opts: { canonicalize?: (p: string) => string; caseInsensitive?: boolean } = {},
+): Map<string, LockHolder[]> {
+  const canonicalize = opts.canonicalize ?? canonicalizePath;
+  const caseInsensitive = opts.caseInsensitive ?? process.platform === 'darwin';
+  const result = new Map<string, LockHolder[]>();
+  const byLock = new Map<string, string[]>();
+  const addKey = (key: string, lib: string) => {
+    const list = byLock.get(key);
+    if (!list) byLock.set(key, [lib]);
+    else if (!list.includes(lib)) list.push(lib);
+  };
+  for (const p of libraryPaths) {
+    result.set(p, []);
+    const lockPath = path.join(p, '.lock');
+    addKey(normalizeLockKey(lockPath, canonicalize, caseInsensitive), p);
+    const rawNorm = path.normalize(lockPath).replace(/\/+$/, '') || '/';
+    addKey(caseInsensitive ? rawNorm.toLowerCase() : rawNorm, p);
+  }
+  let cur: Partial<LockHolder> = {};
+  for (const line of stdout.split('\n')) {
+    if (!line) continue;
+    const tag = line[0];
+    const val = line.slice(1);
+    if (tag === 'p') cur = { pid: Number(val) };
+    else if (tag === 'c') cur.command = unescapeLsof(val);
+    else if (tag === 'n') {
+      const decoded = unescapeLsof(val);
+      const rawNorm = path.normalize(decoded).replace(/\/+$/, '') || '/';
+      const libs =
+        byLock.get(normalizeLockKey(decoded, canonicalize, caseInsensitive)) ??
+        byLock.get(caseInsensitive ? rawNorm.toLowerCase() : rawNorm);
+      if (libs && cur.pid) {
+        for (const lib of libs) {
+          const list = result.get(lib)!;
+          if (!list.some((h) => h.pid === cur.pid)) list.push({ pid: cur.pid, command: cur.command ?? '?' });
+        }
+      }
+    }
+  }
+  return result;
+}
+
+/**
  * Who holds each library's .lock, via one lsof call (~100 ms) instead of a 2 s fcptool
  * round-trip. Final Cut Pro keeps .lock open for every library it has open.
  */
 export async function lockHolders(libraryPaths: string[]): Promise<Map<string, LockHolder[]>> {
   const result = new Map<string, LockHolder[]>();
-  const locks = libraryPaths.map((p) => [p, path.join(p, '.lock')] as const).filter(([, l]) => existsSync(l));
   for (const p of libraryPaths) result.set(p, []);
-  if (!locks.length) return result;
+  const lockPaths = [...new Set(libraryPaths.map((p) => path.join(p, '.lock')).filter((l) => existsSync(l)).map((l) => canonicalizePath(l)))];
+  if (!lockPaths.length) return result;
   let stdout = '';
   try {
-    ({ stdout } = await execFileP('lsof', ['-F', 'pcn', ...locks.map(([, l]) => l)], { timeout: 10_000 }));
+    ({ stdout } = await execFileP('lsof', ['+c', '0', '-F', 'pcn', ...lockPaths], { timeout: 10_000 }));
   } catch (e: any) {
-    stdout = e?.stdout ?? ''; // lsof exits 1 when some files are not open
+    stdout = typeof e?.stdout === 'string' ? e.stdout : ''; // lsof exits 1 when some files are not open
   }
-  let cur: Partial<LockHolder> = {};
-  const byLock = new Map(locks.map(([p, l]) => [l, p]));
-  for (const line of stdout.split('\n')) {
-    const tag = line[0];
-    const val = line.slice(1);
-    if (tag === 'p') cur = { pid: Number(val) };
-    else if (tag === 'c') cur.command = val;
-    else if (tag === 'n') {
-      const lib = byLock.get(val);
-      if (lib && cur.pid) {
-        const list = result.get(lib)!;
-        if (!list.some((h) => h.pid === cur.pid)) list.push({ pid: cur.pid, command: cur.command ?? '?' });
-      }
-    }
-  }
-  return result;
+  return parseLockHoldersOutput(stdout, libraryPaths);
 }
 
 export async function finalCutProcess(): Promise<{ running: boolean; pid?: number }> {
@@ -54,19 +134,26 @@ export async function finalCutProcess(): Promise<{ running: boolean; pid?: numbe
   }
 }
 
+export function parseOpenLibrariesOutput(stdout: string): string[] {
+  const libs = new Set<string>();
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('n')) continue;
+    const decoded = unescapeLsof(line.slice(1));
+    const m = /^(.+\.fcpbundle)\/\.lock$/.exec(decoded);
+    if (m) libs.add(m[1]);
+  }
+  return [...libs];
+}
+
 /** Libraries Final Cut Pro currently has open (from the .lock files it holds). */
 export async function openLibraries(pid: number): Promise<string[]> {
+  let stdout = '';
   try {
-    const { stdout } = await execFileP('lsof', ['-p', String(pid), '-F', 'n'], { timeout: 10_000, maxBuffer: 64 << 20 });
-    const libs = new Set<string>();
-    for (const line of stdout.split('\n')) {
-      const m = /^n(.+\.fcpbundle)\/\.lock$/.exec(line);
-      if (m) libs.add(m[1]);
-    }
-    return [...libs];
-  } catch {
-    return [];
+    ({ stdout } = await execFileP('lsof', ['+c', '0', '-p', String(pid), '-F', 'n'], { timeout: 10_000, maxBuffer: 64 << 20 }));
+  } catch (e: any) {
+    stdout = typeof e?.stdout === 'string' ? e.stdout : '';
   }
+  return parseOpenLibrariesOutput(stdout);
 }
 
 export interface FoundLibrary {

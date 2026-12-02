@@ -5,6 +5,7 @@ import * as ops from './ops.ts';
 import { ToolError } from './errors.ts';
 import { locateFcptool } from './fcptool.ts';
 import { availableDtds, dtdPath } from './fcpxml.ts';
+import { libPath, autoUpgrade, fresh, settingsShape, docInput, mediaShape } from './schemas.ts';
 
 export const VERSION = '0.1.0';
 
@@ -48,28 +49,6 @@ const wrap =
     }
   };
 
-// ---- shared schema pieces
-const libPath = z.string().describe('Absolute path to a .fcpbundle library (~/ allowed)');
-const autoUpgrade = z.boolean().optional().describe('Upgrade an older-catalog library when opening it (fcptool --update). Irreversible for older Final Cut Pro versions.');
-const fresh = z.boolean().optional().describe('Bypass the cache and re-read from fcptool');
-const settingsShape = {
-  colorProcessingMode: z.enum(['standard-gamut-sdr', 'wide-gamut-hdr', 'legacy-wide-gamut']).optional(),
-  mediaLocation: z.string().optional().describe('"project" (inside the library) or an absolute folder path'),
-  cacheLocation: z.string().optional().describe('"project" or an absolute folder path'),
-  motionContentLocation: z.enum(['project', 'templates']).optional(),
-  backupPolicy: z.string().optional().describe('"none", "default" (Final Cut Backups folder) or an absolute folder path'),
-};
-const docInput = {
-  path: z.string().optional().describe('Absolute path to an .fcpxml file or .fcpxmld bundle'),
-  xml: z.string().optional().describe('Inline FCPXML document text (instead of path)'),
-};
-const mediaShape = {
-  withoutMedia: z.boolean().optional().describe('Copy without any media; clips may show as missing in the destination'),
-  includeOriginalMedia: z.boolean().optional(),
-  includeOptimizedMedia: z.boolean().optional(),
-  includeProxyMedia: z.boolean().optional(),
-  copyExternalMedia: z.boolean().optional().describe('Copy media stored outside the source library into the destination library'),
-};
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
@@ -196,7 +175,7 @@ export function createServer(): McpServer {
 
   server.registerTool('fcp_batch', {
     title: 'Batch operations',
-    description: `Run many operations in one round-trip. Ops touching the same path run in the given order; ops on different libraries run in parallel (bounded process pool). Each result is {id, op, ok, ms, result | error}. op is one of: ${Object.keys(ops.batchable).join(', ')}; args are the same as the matching fcp_* tool (library_settings takes {path, set:{...}}).`,
+    description: `Run many operations in one round-trip. Ops touching the same path run in the given order; ops on different libraries run in parallel (bounded process pool). Each result is {id, op, ok, ms, result | error}. op is one of: ${Object.keys(ops.batchable).join(', ')}; args are the same as the matching fcp_* tool (library_settings accepts flat setting fields or set:{...}).`,
     inputSchema: {
       operations: z.array(z.object({ op: z.enum(Object.keys(ops.batchable) as [string, ...string[]]), args: z.record(z.string(), z.any()), id: z.string().optional() })).min(1).max(100),
       stopOnError: z.boolean().optional().describe('Skip ops that have not started once one fails. Default false'),
