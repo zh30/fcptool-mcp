@@ -130,8 +130,16 @@ test('MCP XML tools: validate (xmllint + fcptool), inspect, import, export (.fcp
   const badXml = (await readFile(FIXTURE_XML, 'utf8')).replace('<resources>', '<resources><bogus/>');
   const badVal = await call('fcp_xml_validate', { xml: badXml });
   assert.equal(badVal.data.valid, false);
-  if (badVal.data.engine === 'xmllint') {
+  assert.ok(badVal.data.errors.length > 0);
+  if (badVal.data.engine === 'xmllint' && badVal.data.errors.some((e) => e.line !== undefined)) {
     assert.ok(badVal.data.errors.some((e) => e.line === 4));
+  }
+
+  const malformedXml = (await readFile(FIXTURE_XML, 'utf8')).replace('<resources>', '<resources><unclosed>');
+  const malformedVal = await call('fcp_xml_validate', { xml: malformedXml });
+  assert.equal(malformedVal.data.valid, false);
+  if (malformedVal.data.engine === 'xmllint') {
+    assert.ok(malformedVal.data.errors.some((e) => typeof e.line === 'number'));
   }
 
   const slowVal = await call('fcp_xml_validate', { xml: badXml, engine: 'fcptool' });

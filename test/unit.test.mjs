@@ -7,7 +7,7 @@ import path from 'node:path';
 import { classifyFcptoolError, ToolError } from '../dist/errors.js';
 import { KeyedLock, Semaphore } from '../dist/concurrency.js';
 import { LibraryCache, libraryFingerprint } from '../dist/cache.js';
-import { fcpTime, formatTimecode, inspectFcpxml } from '../dist/fcpxml.js';
+import { fcpTime, formatTimecode, inspectFcpxml, fastValidate } from '../dist/fcpxml.js';
 import { resolveUserPath, canonicalizePath } from '../dist/paths.js';
 import { unescapeLsof, parseLockHoldersOutput, parseOpenLibrariesOutput, lockHolders, openLibraries } from '../dist/fcpstate.js';
 import { tryParseJson, resolveMaxProcs, locateFcptool } from '../dist/fcptool.js';
@@ -355,6 +355,46 @@ process.exit(1);
     assert.equal(invocations[0][1], '0');
     assert.equal(invocations[1][0], '+c');
     assert.equal(invocations[1][1], '0');
+  } finally {
+    process.env.PATH = prevPath;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('fastValidate parses xmllint line/element errors across libxml2 output formats', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'fcptool-xmllint-shim-'));
+  const prevPath = process.env.PATH;
+  try {
+    const binDir = path.join(dir, 'bin');
+    const mockApp = path.join(dir, 'Mock.app');
+    const dtdDir = path.join(mockApp, 'Contents', 'Frameworks', 'Interchange.framework', 'Versions', 'A', 'Resources');
+    await mkdir(binDir, { recursive: true });
+    await mkdir(dtdDir, { recursive: true });
+    await writeFile(path.join(dtdDir, 'FCPXMLv1_15.dtd'), '<!ELEMENT fcpxml EMPTY>\n');
+    const doc = path.join(dir, 'bad.fcpxml');
+    await writeFile(doc, '<?xml version="1.0"?>\n<fcpxml version="1.15"><bogus/></fcpxml>\n');
+
+    const fakeXmllint = path.join(binDir, 'xmllint');
+    await writeFile(
+      fakeXmllint,
+      `#!/usr/bin/env node
+process.stderr.write('/tmp/bad.fcpxml:4: element bogus: validity error : No declaration for element bogus\\n');
+process.stderr.write('/tmp/bad.fcpxml:7:12: parser error: Premature end of data\\n');
+process.stderr.write('Document /tmp/bad.fcpxml does not validate against file:///dtd\\n');
+process.exit(3);
+`,
+    );
+    await chmod(fakeXmllint, 0o755);
+
+    process.env.PATH = `${binDir}:${prevPath ?? ''}`;
+    const res = await fastValidate(mockApp, doc);
+    assert.ok(res);
+    assert.equal(res.valid, false);
+    assert.equal(res.engine, 'xmllint');
+    assert.deepEqual(res.errors, [
+      { line: 4, element: 'bogus', message: 'No declaration for element bogus' },
+      { line: 7, message: 'Premature end of data' },
+    ]);
   } finally {
     process.env.PATH = prevPath;
     await rm(dir, { recursive: true, force: true });
